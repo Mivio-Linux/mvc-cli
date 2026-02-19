@@ -35,7 +35,7 @@ fn is_user_info() -> bool {
     false
 }
 /// Создает .mvcignore
-fn create_ignore() -> Result<(), io::Error>{
+fn create_ignore() -> Result<(), io::Error> {
     let mut ignore = fs::File::create(IGNORE_FILE_PATH)?;
     ignore.write(STANDARD_IGNORE.as_bytes())?;
     Ok(())
@@ -166,13 +166,24 @@ Commands:
     return <id>         - returns to <id> snapshot
     save <message>      - saves snapshot");
     let cfg_help = ||println!(
-"avalible targets:
+"mvc <target> <value>
+avalible targets:
     {}", USER_INFOS.join(", ")
     );
     if args.len() == 2 {
         if args[1] == "init" {
+            if is_in_repo()? {
+                return Err(io::Error::new(io::ErrorKind::AlreadyExists, "Repository already exists."));
+            }
             create_ignore()?;
             repo.init()?;
+            println!("Repository initialized! To create the first snapshot, run: mvc save Initial");
+            if !is_user_info() {
+                eprintln!(
+"[{}] To create the first snapshot, you must configure your user information:
+    mvc cfg name your_name
+    mvc cfg email your@email", "WARNING".bright_yellow())
+            }
             // init()?;
         } else if args[1] == "log" {
             read_all_snaps()?;
@@ -185,17 +196,23 @@ Commands:
             let id = id.ok_or_else(|| io::Error::new(io::ErrorKind::Other, "Failed to parse id"))?;
             println!("[MESSAGE] {}", repo.return_snapshot(id, &PathBuf::from("."), &get_ignore()?)?);
         } else if args[1] == "save" {
+            if !is_user_info() {
+                return Err(io::Error::new(io::ErrorKind::NotFound, 
+"User information not found. Configure your user information:
+    mvc cfg name your_name
+    mvc cfg email your@email"));
+            }
             repo.save_snapshot(&args[2..].join(" "), get_ignore()?, &get_user()?, ".")?;
-        }else if args.len() != 4 || args.len() > 2|| args[1] == "cfg"{cfg_help();} // если аргументов не 4 (считая назву проги), но больше трех и 2 аргумент cfg
+        }else if args.len() != 4 && args.len() > 1 && args[1] == "cfg"{cfg_help()} // если аргументов не 4 (считая назву проги), но больше трех и 2 аргумент cfg
         else if args.len() == 4 || args[1] == "cfg"{
-            config_user(&args[2], &args[3])?;
+            config_user(&args[2], &args[3])?
         } else {usage()} 
     } else {usage()}
     Ok(())
 }
 fn main() {
     if let Err(e) = run() { // если Err(e) [(e это io::Error)] будет равен вызванной функции run()
-        eprintln!("[ {} ] {}","ERROR".red(), e); // то выведи e (ошибку)
+        eprintln!("[{}] {}","ERROR".red(), e); // то выведи e (ошибку)
         std::process::exit(1); // и заверши выполнение с кодом 1
     }
 }
