@@ -84,15 +84,13 @@ fn config_user(target:&str, data: &str) -> Result<(), io::Error> {
 fn get_user() -> Result<mvc_core::User, io::Error>{
     let path = env::home_dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Unable to find home directory"))?.join(USER_INFO_DIR).join(USER_INFO_FILE);
     if is_user_info() {
-        println!("{}", path.display());
         let file = fs::read_to_string(path)?;
         let value: Value = serde_json::from_str(&file)?;
         
         let email = value["email"].as_str().ok_or_else(||
             io::Error::new(
                 io::ErrorKind::Other,
-                format!("[{}] Failed to convert serde_json::Value::String to &str",
-                "ERROR".red())))?.to_string();
+                format!("Failed to convert serde_json::Value::String to &str",)))?.to_string();
         let name = value["name"].as_str().ok_or_else(||
             io::Error::new(
                 io::ErrorKind::Other,
@@ -102,7 +100,6 @@ fn get_user() -> Result<mvc_core::User, io::Error>{
             email: email,
             name: name
         };
-        println!("{:?}", &usr);
         Ok(usr)
     } else {
         Err(io::Error::new(io::ErrorKind::NotFound, format!("No user information found. Search path: {}\nTry execute:
