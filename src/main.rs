@@ -7,8 +7,6 @@ use colored::Colorize;
  // CONSTANTES //
 //            //
 // Paths
-// const SNAP_METADATA_PATH: &str = ".mvc/metadata";
-// const SNAP_ARCHIVE_PATH: &str = ".mvc/archives";
 const MVC_FOLDER: &str = ".mvc";
 const IGNORE_FILE_PATH: &str = ".mvcignore";
 const USER_INFO_DIR: &str = ".muc"; // mivio user configs
@@ -23,8 +21,7 @@ const BIN_NAME: &str = env!("CARGO_PKG_NAME");
  // FUNCTIONS //
 //           //
 /// проверяет, есть ли инфа о пользователе (см константу USER_INFOS для подробности о инфе)
-fn is_user_info() -> bool {
-    if let Some(home) = std::env::home_dir() { // если Some(home) будет равен home dir
+fn is_user_info(home: &Path) -> bool {
         let full_path = home.join(USER_INFO_DIR).join(USER_INFO_FILE); // то сделай полный путь до файла
         if full_path.exists() { // если он существует
             return true; 
@@ -32,8 +29,8 @@ fn is_user_info() -> bool {
             return false;
         }
     }
-    false
-}
+    
+
 /// Создает .mvcignore
 fn create_ignore() -> Result<(), io::Error> {
     let mut ignore = fs::File::create(IGNORE_FILE_PATH)?;
@@ -47,10 +44,10 @@ fn write_to_user(user: &User, file: &mut fs::File) -> Result<(), io::Error>{
     Ok(())
 }
 /// Меняем данные пользователя.
-fn config_user(target:&str, data: &str) -> Result<(), io::Error> {
-    if is_user_info() { // если существуют данные пользователя
-        if let Some(home) = std::env::home_dir() { 
+fn config_user(target:&str, data: &str, home: &Path) -> Result<(), io::Error> {
+    if is_user_info(home) { // если существуют данные пользователя
             let path = home.join(USER_INFO_DIR).join(USER_INFO_FILE);
+
             let file = fs::read_to_string(&path)?; // читаем пользователя
             let mut value: Value = serde_json::from_str(&file)?; // парсим json
             if USER_INFOS.contains(&target) { // если target есть в USER_INFOS
@@ -60,8 +57,7 @@ fn config_user(target:&str, data: &str) -> Result<(), io::Error> {
                 return Err(io::Error::new(io::ErrorKind::InvalidInput,format!("invalid parameter {target}, available: {:?}", USER_INFOS))) // если например ввели emial а не email то верни ошибку
             }
         }
-    } else { // если нет данных о юзере
-        if let Some(home) = std::env::home_dir() {
+     else { // если нет данных о юзере
             let path = home.join(USER_INFO_DIR);
             fs::create_dir_all(&path)?; //создаем путь до файла
             let mut info = fs::File::create(&path.join(USER_INFO_FILE))?; // создай файл
@@ -71,43 +67,39 @@ fn config_user(target:&str, data: &str) -> Result<(), io::Error> {
             } else if target == "email" {
                 let user = User::new_from_email(data);
                 write_to_user(&user, &mut info)?;
+            } else {
+                return Err(io::Error::new(io::ErrorKind::InvalidInput,format!("invalid parameter {target}, available: {:?}", USER_INFOS))) // если например ввели emial а не email то верни ошибку
             }
-        } else {
-            return Err(io::Error::new(io::ErrorKind::NotSeekable, "Failed to open home directory"))
-        }
-    }
     println!("Success!");
-    Ok(())
+}
+Ok(())
 }
 
 /// получение данных пользователя
-fn get_user() -> Result<mvc_core::User, io::Error>{
-    let path = env::home_dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "Unable to find home directory"))?.join(USER_INFO_DIR).join(USER_INFO_FILE);
-    if is_user_info() {
-        println!("{}", path.display());
+fn get_user(home: &Path) -> Result<mvc_core::User, io::Error>{
+    println!("{}", home.display());
+    let path = home.join(USER_INFO_DIR).join(USER_INFO_FILE);
+    
+    if is_user_info(home) {
         let file = fs::read_to_string(path)?;
         let value: Value = serde_json::from_str(&file)?;
         
         let email = value["email"].as_str().ok_or_else(||
             io::Error::new(
                 io::ErrorKind::Other,
-                format!("[{}] Failed to convert serde_json::Value::String to &str",
-                "ERROR".red())))?.to_string();
+                "Failed to convert serde_json::Value::String to &str"))?.to_string();
         let name = value["name"].as_str().ok_or_else(||
             io::Error::new(
                 io::ErrorKind::Other,
-                format!("[{}] Failed to convert serde_json::Value::String to &str",
-                "ERROR".red())))?.to_string();
+                "Failed to convert serde_json::Value::String to &str"))?.to_string();
         let usr = mvc_core::User {
             email: email,
             name: name
         };
-        println!("{:?}", &usr);
         Ok(usr)
     } else {
         Err(io::Error::new(io::ErrorKind::NotFound, format!("No user information found. Search path: {}\nTry execute:
-    {} cfg email your@email
-    {} cfg name your_name", path.display(), BIN_NAME.bright_green(), BIN_NAME.bright_green())))
+    mvc cfg -h    - to see avalible targets", path.display())))
     }
 }
 
@@ -153,6 +145,7 @@ Message:     {}
 }
 /// основная функция.
 fn run() -> Result<(), std::io::Error>  {
+    let home = std::env::home_dir().ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "unable to get home dir"))?;
     let repo = Repository::new(MVC_FOLDER);
     let args: Vec<String> = std::env::args().collect();
     let version = || {println!("{} v{}. Licensed under {} license\nAuthor: {}", BIN_NAME.bright_green(), env!("CARGO_PKG_VERSION"), env!("CARGO_PKG_LICENSE"), env!("CARGO_PKG_AUTHORS").replace(":", ", "))};
@@ -160,11 +153,11 @@ fn run() -> Result<(), std::io::Error>  {
 "Usage:
     mvc [-v | --version] [-h | --help] <command> [<args>]
 Commands:
-    cfg <target> <data> - change data about you
-    init                - initialize a new repository
-    log                 - display all snapshots
-    return <id>         - returns to <id> snapshot
-    save <message>      - saves snapshot");
+    cfg <target> <value> - updates your configuration
+    init                 - initialize a new repository
+    log                  - display all snapshots
+    return <id>          - returns to <id> snapshot
+    save <message>       - saves snapshot");
     let cfg_help = ||println!(
 "mvc <target> <value>
 avalible targets:
@@ -178,7 +171,7 @@ avalible targets:
             create_ignore()?;
             repo.init()?;
             println!("Repository initialized! To create the first snapshot, run: mvc save Initial");
-            if !is_user_info() {
+            if !is_user_info(&home) {
                 eprintln!(
 "[{}] To create the first snapshot, you must configure your user information:
     mvc cfg name your_name
@@ -196,16 +189,16 @@ avalible targets:
             let id = id.ok_or_else(|| io::Error::new(io::ErrorKind::Other, "Failed to parse id"))?;
             println!("[MESSAGE] {}", repo.return_snapshot(id, &PathBuf::from("."), &get_ignore()?)?);
         } else if args[1] == "save" {
-            if !is_user_info() {
+            if !is_user_info(&home) {
                 return Err(io::Error::new(io::ErrorKind::NotFound, 
 "User information not found. Configure your user information:
     mvc cfg name your_name
     mvc cfg email your@email"));
             }
-            repo.save_snapshot(&args[2..].join(" "), get_ignore()?, &get_user()?, ".")?;
+            repo.save_snapshot(&args[2..].join(" "), get_ignore()?, &get_user(&home)?, ".")?;
         }else if args.len() != 4 && args.len() > 1 && args[1] == "cfg"{cfg_help()} // если аргументов не 4 (считая назву проги), но больше трех и 2 аргумент cfg
         else if args.len() == 4 || args[1] == "cfg"{
-            config_user(&args[2], &args[3])?
+            config_user(&args[2], &args[3],&home)?;
         } else {usage()} 
     } else {usage()}
     Ok(())
@@ -214,5 +207,22 @@ fn main() {
     if let Err(e) = run() { // если Err(e) [(e это io::Error)] будет равен вызванной функции run()
         eprintln!("[{}] {}","ERROR".red(), e); // то выведи e (ошибку)
         std::process::exit(1); // и заверши выполнение с кодом 1
+    }
+}
+  //       //
+ // TESTS //
+//       //
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn get_user_test() -> Result<(), io::Error> {
+        config_user("email", "foo123", Path::new("."))?;
+        //println!("{:?}", fs::read_to_string("./.muc/user.json"));
+        let usr = get_user(Path::new("."))?;
+        fs::remove_dir_all(".muc")?;
+        assert_eq!(usr, mvc_core::User::new_from_email("foo123"));
+
+        Ok(())
     }
 }
